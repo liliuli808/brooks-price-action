@@ -1,0 +1,6 @@
+{
+  "name": "Al Brooks 裸K价格行为分析终端",
+  "description": "基于 Al Brooks 价格行为体系的趋势与反转识别分析工具，内置20EMA、逐根K线解剖、形态标注、交易者等式与量化趋势融合面板。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

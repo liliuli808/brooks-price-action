@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Al Brooks 裸K价格行为分析</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0e1116; color: #e6edf3; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      line-height: 1.5;
+    }
+    .app-shell {
+      min-height: 100vh;
+      min-height: var(--app-height, 100vh);
+      display: flex;
+      flex-direction: column;
+      padding-top: 0;
+      padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+      padding-bottom: 0;
+      padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+    }
+    .topbar {
+      background: #11151c;
+      border-bottom: 1px solid #242a34;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand { font-size: 14px; font-weight: 700; color: #e6edf3; white-space: nowrap; }
+    .status-strip {
+      padding: 8px 12px;
+      font-size: 12px;
+      color: #8b95a5;
+      background: #141820;
+      border-bottom: 1px solid #242a34;
+    }
+  </style>
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">Al Brooks 裸K分析</div>
+      <nav class="main-nav" aria-label="主导航">
+        <button type="button" class="nav-btn is-active" data-view="chart">盘面</button>
+        <button type="button" class="nav-btn" data-view="equation">等式</button>
+        <button type="button" class="nav-btn" data-view="handbook">图鉴</button>
+        <button type="button" class="nav-btn nav-btn-accent" id="open-csv-btn">导入CSV</button>
+      </nav>
+    </header>
+
+    <!-- Static first-screen status visible before JS completes -->
+    <div id="startup-status" class="status-strip" role="status">
+      离线价格行为引擎准备中（支持裸K形态识别、16项趋势融合评分与逐根复盘）...
+    </div>
+
+    <main class="main-container">
+      <!-- View 1: Chart + 16-Row HUD + Bottom Dock -->
+      <section id="view-chart" class="view-section">
+        <!-- Scenario & Overlay Controls -->
+        <div class="toolbar-card">
+          <div class="toolbar-row">
+            <span class="toolbar-label">内置场景</span>
+            <div id="scenario-list" class="btn-row" role="group" aria-label="教学场景切换">
+              <button type="button" class="chip-btn is-active" data-scenario="bear-channel">空头趋势通道</button>
+              <button type="button" class="chip-btn" data-scenario="bull-trend">多头突破与H2</button>
+              <button type="button" class="chip-btn" data-scenario="wedge-mtr">楔形底与MTR反转</button>
+              <button type="button" class="chip-btn" data-scenario="trading-range">交易区间与假突破</button>
+            </div>
+          </div>
+
+          <div class="toolbar-row toolbar-row-wrap">
+            <div id="overlay-controls" class="btn-row" role="group" aria-label="图层开关">
+              <button type="button" class="toggle-btn is-on" data-overlay="ema20">20 EMA</button>
+              <button type="button" class="toggle-btn is-on" data-overlay="patterns">形态标注</button>
+              <button type="button" class="toggle-btn is-on" data-overlay="channels">趋势通道</button>
+              <button type="button" class="toggle-btn is-on" data-overlay="ranges">交易区间</button>
+              <button type="button" class="toggle-btn is-on" data-overlay="measuredMoves">测量移动</button>
+              <button type="button" class="toggle-btn" id="color-scheme-btn">绿涨红跌</button>
+            </div>
+            <button type="button" class="action-btn" id="save-chart-btn" hidden>保存K线图</button>
+          </div>
+        </div>
+
+        <div class="workspace-grid">
+          <!-- Left: Chart + Replay + Bottom Dock -->
+          <div class="workspace-main">
+            <div class="chart-card" id="chart-card" aria-busy="true">
+              <div class="chart-head">
+                <div class="chart-title-wrap">
+                  <span id="chart-symbol" class="chart-title">空头趋势通道 · BEAR-CH</span>
+                  <span id="chart-timeframe" class="chart-sub">日K 教学样本</span>
+                </div>
+                <div id="chart-ohlc" class="chart-ohlc mono">O -- H -- L -- C --</div>
+              </div>
+              <div class="canvas-wrap" id="canvas-wrap">
+                <canvas id="kline-canvas" class="kline-canvas"></canvas>
+                <div class="zoom-controls">
+                  <button type="button" class="zoom-btn" id="zoom-in-btn" aria-label="放大">+</button>
+                  <button type="button" class="zoom-btn" id="zoom-out-btn" aria-label="缩小">−</button>
+                  <button type="button" class="zoom-btn" id="zoom-reset-btn">重置</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bar-by-Bar Replay Bar -->
+            <div class="replay-card">
+              <div class="btn-row">
+                <button type="button" class="ctrl-btn" id="prev-bar-btn" aria-label="上一根">◀</button>
+                <button type="button" class="ctrl-btn" id="play-replay-btn">逐根复盘</button>
+                <button type="button" class="ctrl-btn" id="next-bar-btn" aria-label="下一根">▶</button>
+                <button type="button" class="ctrl-btn" id="latest-bar-btn">最新</button>
+              </div>
+              <div class="scrubber-wrap">
+                <input type="range" id="replay-slider" class="replay-slider" min="20" max="85" value="85" aria-label="K线复盘进度" />
+                <span id="replay-counter" class="mono replay-counter">#86 / 86</span>
+              </div>
+              <label class="mask-label">
+                <input type="checkbox" id="mask-future-cb" />
+                <span>遮蔽未来K线</span>
+              </label>
+            </div>
+
+            <!-- Bottom 4-Tab Dock -->
+            <div class="dock-card" id="dock-card">
+              <div class="dock-header">
+                <div class="btn-row" role="tablist" aria-label="底部分析视图">
+                  <button type="button" role="tab" class="dock-tab is-active" data-dock="signals" id="tab-signals">识别信号</button>
+                  <button type="button" role="tab" class="dock-tab" data-dock="anatomy" id="tab-anatomy">逐根解剖</button>
+                  <button type="button" role="tab" class="dock-tab" data-dock="magnets" id="tab-magnets">磁吸测量位</button>
+                  <button type="button" role="tab" class="dock-tab dock-tab-ai" data-dock="ai" id="tab-ai">AI 深度解读</button>
+                </div>
+                <div id="signal-filters" class="btn-row">
+                  <button type="button" class="mini-filter is-active" data-filter="all">全部</button>
+                  <button type="button" class="mini-filter" data-filter="trend">顺势</button>
+                  <button type="button" class="mini-filter" data-filter="reversal">反转</button>
+                  <button type="button" class="mini-filter" data-filter="range">区间</button>
+                </div>
+              </div>
+              <div id="dock-body" class="dock-body">
+                <p class="muted-note">正在计算当前场景的价格行为形态...</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Reference-Matched 16-Row Quantitative HUD Table -->
+          <aside class="workspace-hud" aria-label="量化趋势融合面板">
+            <div class="hud-table-card">
+              <table class="hud-table">
+                <thead>
+                  <tr>
+                    <th id="hud-head-left">量子趋势融合</th>
+                    <th id="hud-head-right" class="mono">PRO 专业版</th>
+                  </tr>
+                </thead>
+                <tbody id="hud-tbody">
+                  <tr><td>综合信号</td><td class="mono">--</td></tr>
+                  <tr><td>趋势评分</td><td class="mono">--</td></tr>
+                  <tr><td>动量评分</td><td class="mono">--</td></tr>
+                  <tr><td>波动率评分</td><td class="mono">--</td></tr>
+                  <tr><td>结构评分</td><td class="mono">--</td></tr>
+                  <tr><td>胜率/概率评分</td><td class="mono">--</td></tr>
+                  <tr><td>成交量评分</td><td class="mono">--</td></tr>
+                  <tr><td>ATR 波动值</td><td class="mono">--</td></tr>
+                  <tr><td>看涨概率 %</td><td class="mono">--</td></tr>
+                  <tr><td>看跌概率 %</td><td class="mono">--</td></tr>
+                  <tr><td>当前趋势</td><td>--</td></tr>
+                  <tr><td>信号质量</td><td>--</td></tr>
+                  <tr><td>市场状态</td><td>--</td></tr>
+                  <tr><td>当前偏向</td><td>--</td></tr>
+                  <tr><td>风险等级</td><td>--</td></tr>
+                  <tr><td>建议方向</td><td>--</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="verdict-card">
+              <div class="verdict-head">
+                <span class="muted-label">结构诊断</span>
+                <span id="always-in-label" class="mono verdict-ai-tag">--</span>
+              </div>
+              <p id="verdict-summary" class="verdict-text">加载完成后将显示当前 K 线的 Always-In 状态与交易者等式评估。</p>
+              <div class="divider"></div>
+              <div class="verdict-head">
+                <span class="muted-label">交易者等式期望</span>
+                <span id="hud-ev-val" class="mono">--</span>
+              </div>
+              <div class="price-triple">
+                <div>
+                  <div class="tiny-label">参考入场</div>
+                  <div id="hud-entry" class="mono price-val">--</div>
+                </div>
+                <div>
+                  <div class="tiny-label">保护止损</div>
+                  <div id="hud-stop" class="mono price-val tone-bear">--</div>
+                </div>
+                <div>
+                  <div class="tiny-label">测量目标</div>
+                  <div id="hud-target" class="mono price-val tone-bull">--</div>
+                </div>
+              </div>
+              <button type="button" class="ai-trigger-btn" id="hud-ai-btn">AI 深度盘面解读</button>
+              <div class="verdict-foot">
+                <span id="hud-bar-meta" class="mono">Bar --</span>
+                <button type="button" class="link-btn" id="open-eq-link">展开等式推演 →</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- View 2: Trader's Equation Interactive Calculator -->
+      <section id="view-equation" class="view-section" hidden>
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h1 class="panel-title">Al Brooks 交易者等式推演</h1>
+              <p class="panel-sub">EV = 胜率(P) × 盈亏比(R) − (1 − P) × 1，仅在数学期望为正时执行交易。</p>
+            </div>
+            <button type="button" class="ctrl-btn" id="eq-back-btn">返回盘面</button>
+          </div>
+
+          <div class="eq-grid">
+            <div class="eq-box">
+              <div class="eq-field">
+                <div class="verdict-head">
+                  <label for="eq-prob">预估胜率 P (%)</label>
+                  <span id="eq-prob-val" class="mono">60%</span>
+                </div>
+                <input type="range" id="eq-prob" min="25" max="80" step="1" value="60" class="replay-slider" />
+              </div>
+              <div class="eq-field">
+                <div class="verdict-head">
+                  <label for="eq-rr">目标盈亏比 R (倍)</label>
+                  <span id="eq-rr-val" class="mono">1.80R</span>
+                </div>
+                <input type="range" id="eq-rr" min="0.5" max="4.0" step="0.1" value="1.8" class="replay-slider" />
+              </div>
+              <div class="eq-field">
+                <div class="verdict-head">
+                  <label for="eq-risk">单笔最大止损金额 (元)</label>
+                  <span id="eq-risk-val" class="mono">500</span>
+                </div>
+                <input type="range" id="eq-risk" min="100" max="5000" step="100" value="500" class="replay-slider" />
+              </div>
+              <button type="button" class="ctrl-btn" id="eq-sync-btn">同步当前盘面数值</button>
+            </div>
+
+            <div class="eq-box">
+              <div class="tiny-label">单笔数学期望值</div>
+              <div id="eq-result-r" class="eq-big mono tone-bull">+0.68R</div>
+              <div id="eq-result-money" class="mono muted-note">预期单笔净收益：+340 元</div>
+              <div class="divider"></div>
+              <div id="eq-verdict" class="verdict-text">正期望波段架构：满足 Al Brooks 交易准入原则。</div>
+              <div id="eq-breakeven" class="tiny-label" style="margin-top:8px;">盈亏平衡所需最低胜率：35.7%</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 3: Al Brooks Pattern Handbook -->
+      <section id="view-handbook" class="view-section" hidden>
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h1 class="panel-title">Al Brooks 裸K价格行为核心形态图鉴</h1>
+              <p class="panel-sub">依据 Al Brooks 价格行为三部曲与学习笔记整理，点击条目可跳转对应实战场景。</p>
+            </div>
+            <button type="button" class="ctrl-btn" id="hb-back-btn">返回盘面</button>
+          </div>
+          <div id="handbook-grid" class="handbook-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- In-Page Modal: CSV Import (No window.prompt) -->
+    <div id="csv-modal" class="modal-backdrop" hidden>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="csv-modal-title">
+        <div class="modal-head">
+          <h2 id="csv-modal-title" class="panel-title">粘贴自定义股票 OHLCV 数据</h2>
+          <button type="button" class="ctrl-btn" id="close-csv-btn">关闭</button>
+        </div>
+        <p class="muted-note">
+          支持离线粘贴任意股票或合约的 CSV 行情（至少 25 行，列顺序：time,open,high,low,close,volume）。
+        </p>
+        <div class="modal-inputs">
+          <input type="text" id="csv-name-input" class="text-input" value="自定义标的" maxlength="20" placeholder="标的名称（如 贵州茅台）" />
+          <textarea id="csv-textarea" class="csv-textarea mono" rows="8" placeholder="time,open,high,low,close,volume&#10;2026-01-02,100.0,101.5,99.4,101.2,1500&#10;..."></textarea>
+        </div>
+        <div id="csv-error" class="alert-box" hidden></div>
+        <div class="modal-foot">
+          <button type="button" class="ctrl-btn" id="fill-sample-csv-btn">填入示例 CSV（40根）</button>
+          <button type="button" class="action-btn" id="submit-csv-btn">开始离线分析</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="./assets/app.js"></script>
+</body>
+</html>
