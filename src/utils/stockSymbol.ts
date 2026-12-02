@@ -209,10 +209,37 @@ export function getRangeForInterval(interval: StockInterval): string {
 }
 
 export function inferPricePrecision(symbol: string, lastPrice: number): number {
-  if (symbol.endsWith('.SS') || symbol.endsWith('.SZ') || symbol.endsWith('.HK')) {
+  if (symbol.endsWith('.SS') || symbol.endsWith('.SZ') || symbol.endsWith('.BJ') || symbol.endsWith('.HK')) {
     return lastPrice < 5 ? 3 : 2;
   }
   if (lastPrice < 2) return 4;
   if (lastPrice < 20) return 3;
   return 2;
+}
+
+export function isAShareSymbol(symbol: string): boolean {
+  const upper = symbol.trim().toUpperCase();
+  return upper.endsWith('.SS') || upper.endsWith('.SZ') || upper.endsWith('.BJ');
+}
+
+export function inferCurrencyFromSymbol(symbol: string, rawCurrency?: string): string {
+  const upper = symbol.trim().toUpperCase();
+  if (isAShareSymbol(upper)) return 'CNY';
+  if (upper.endsWith('.HK')) return 'HKD';
+  const cleaned = (rawCurrency ?? '').trim().toUpperCase();
+  if (cleaned) return cleaned;
+  return 'USD';
+}
+
+export function formatIntervalLoadingLabel(interval: StockInterval): string {
+  switch (interval) {
+    case '15m':
+      return '15分钟K线';
+    case '60m':
+      return '60分钟K线';
+    case '1d':
+      return '日K线';
+    case '1wk':
+      return '周K线';
+  }
 }

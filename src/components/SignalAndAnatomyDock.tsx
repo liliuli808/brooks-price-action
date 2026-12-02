@@ -7,6 +7,7 @@ import {
   PatternSignal,
 } from '../types/priceAction';
 import { AiPriceActionReport } from '../utils/aiAnalysis';
+import { getMarketColors } from '../utils/colorScheme';
 import { AiAnalysisPanel } from './AiAnalysisPanel';
 
 export type DockTab = 'signals' | 'anatomy' | 'magnets' | 'ai';
@@ -22,6 +23,8 @@ interface SignalAndAnatomyDockProps {
   stockName: string;
   symbol: string;
   intervalLabel: string;
+  cnColorScheme: boolean;
+  aiEnabled: boolean;
   activeTab: DockTab;
   onTabChange: (tab: DockTab) => void;
   aiReport: AiPriceActionReport | null;
@@ -49,6 +52,8 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
   stockName,
   symbol,
   intervalLabel,
+  cnColorScheme,
+  aiEnabled,
   activeTab,
   onTabChange,
   aiReport,
@@ -59,6 +64,7 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
   onSelectBar,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'all' | PatternCategory>('all');
+  const palette = getMarketColors(cnColorScheme);
 
   const causalSignals = signals
     .filter((s) => s.barIndex <= activeIndex)
@@ -72,13 +78,23 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
       className="bg-[#141820] border border-[#2B313B] rounded-md overflow-hidden"
     >
       {/* Tab Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2 border-b border-[#252B35]">
-        <div role="tablist" aria-label="底部分析视图" className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-3.5 py-2 border-b border-[#252B35]">
+        <div
+          role="tablist"
+          aria-label="底部分析视图"
+          className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5 sm:pb-0"
+        >
           {[
-            { id: 'signals' as const, label: `识别信号 (${signals.filter((s) => s.barIndex <= activeIndex).length})` },
-            { id: 'anatomy' as const, label: `逐根K线解剖 (#${activeIndex + 1})` },
-            { id: 'magnets' as const, label: '磁吸与测量位' },
-            { id: 'ai' as const, label: 'AI 深度解读' },
+            {
+              id: 'signals' as const,
+              label: `识别信号 (${signals.filter((s) => s.barIndex <= activeIndex).length})`,
+            },
+            { id: 'anatomy' as const, label: `逐根解剖 (#${activeIndex + 1})` },
+            { id: 'magnets' as const, label: '磁吸测量位' },
+            {
+              id: 'ai' as const,
+              label: aiEnabled ? 'AI 深度解读' : 'AI 解读 (开发中)',
+            },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -87,11 +103,13 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
               data-testid={`dock-tab-${tab.id}`}
               aria-selected={activeTab === tab.id}
               onClick={() => onTabChange(tab.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab.id
                   ? 'bg-[#232A36] text-[#E6EDF3]'
                   : tab.id === 'ai'
-                  ? 'text-[#7AB3FF] hover:text-[#B3D4FF]'
+                  ? aiEnabled
+                    ? 'text-[#7AB3FF] hover:text-[#B3D4FF]'
+                    : 'text-[#6E7887] hover:text-[#9BA6B5]'
                   : 'text-[#8B95A5] hover:text-[#D6DCE5]'
               }`}
             >
@@ -128,15 +146,15 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
       </div>
 
       {/* Tab Body */}
-      <div className="p-3.5">
+      <div className="p-3 sm:p-3.5">
         {activeTab === 'signals' && (
-          <div className="max-h-[215px] overflow-y-auto">
+          <div className="max-h-[220px] overflow-auto">
             {causalSignals.length === 0 ? (
               <p className="text-xs text-[#7E8896] py-6 text-center">
                 截至当前 K 线暂无该分类的触发形态，可向右推进复盘滑块或切换「全部」筛选。
               </p>
             ) : (
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full min-w-[660px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-[#252B35] text-[#7E8896]">
                     <th className="py-1.5 pr-3 font-medium whitespace-nowrap">K线序号</th>
@@ -145,12 +163,13 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
                     <th className="py-1.5 pr-3 font-medium text-right whitespace-nowrap">参考入场</th>
                     <th className="py-1.5 pr-3 font-medium text-right whitespace-nowrap">保护止损</th>
                     <th className="py-1.5 pr-3 font-medium text-right whitespace-nowrap">测量目标</th>
-                    <th className="py-1.5 font-medium">结构依据</th>
+                    <th className="py-1.5 font-medium whitespace-nowrap">结构依据</th>
                   </tr>
                 </thead>
                 <tbody>
                   {causalSignals.map((sig) => {
                     const isSelected = sig.barIndex === activeIndex;
+                    const isBullSig = sig.direction === 'bull';
                     return (
                       <tr
                         key={sig.id}
@@ -178,21 +197,29 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
                         </td>
                         <td
                           className={`py-2 pr-3 font-medium whitespace-nowrap ${
-                            sig.direction === 'bull' ? 'text-[#32B89A]' : 'text-[#E85656]'
+                            isBullSig ? palette.bullTextClass : palette.bearTextClass
                           }`}
                         >
-                          {sig.direction === 'bull' ? '看涨做多' : '看跌做空'}
+                          {isBullSig ? '看涨做多' : '看跌做空'}
                         </td>
                         <td className="py-2 pr-3 font-mono-num text-right text-[#D6DCE5] whitespace-nowrap">
                           {sig.entryPrice.toFixed(pricePrecision)}
                         </td>
-                        <td className="py-2 pr-3 font-mono-num text-right text-[#E85656] whitespace-nowrap">
+                        <td
+                          className={`py-2 pr-3 font-mono-num text-right whitespace-nowrap ${
+                            isBullSig ? palette.bearTextClass : palette.bullTextClass
+                          }`}
+                        >
                           {sig.stopPrice.toFixed(pricePrecision)}
                         </td>
-                        <td className="py-2 pr-3 font-mono-num text-right text-[#32B89A] whitespace-nowrap">
+                        <td
+                          className={`py-2 pr-3 font-mono-num text-right whitespace-nowrap ${
+                            isBullSig ? palette.bullTextClass : palette.bearTextClass
+                          }`}
+                        >
                           {sig.targetPrice.toFixed(pricePrecision)}
                         </td>
-                        <td className="py-2 text-[#9BA6B5] max-w-[300px] truncate" title={sig.reasonZh}>
+                        <td className="py-2 text-[#9BA6B5] max-w-[280px] truncate" title={sig.reasonZh}>
                           {sig.reasonZh}
                         </td>
                       </tr>
@@ -207,9 +234,9 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
         {activeTab === 'anatomy' && (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 text-xs">
             <div className="md:col-span-5 space-y-2">
-              <div className="flex items-baseline justify-between">
-                <span className="text-[#8B95A5]">K线定性</span>
-                <span className="text-sm font-semibold text-[#E6EDF3]">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[#8B95A5] shrink-0">K线定性</span>
+                <span className="text-sm font-semibold text-[#E6EDF3] text-right">
                   {activeAnatomy.labelZh} · {activeAnatomy.labelEn}
                 </span>
               </div>
@@ -228,7 +255,11 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
                   {(activeAnatomy.bodyRatio * 100).toFixed(1)}%
                 </div>
                 <div className="text-[11px] text-[#6E7887] mt-0.5">
-                  {activeAnatomy.isTrendBar ? '趋势棒标准' : activeAnatomy.isDoji ? '十字星区间' : '常规实体'}
+                  {activeAnatomy.isTrendBar
+                    ? '趋势棒标准'
+                    : activeAnatomy.isDoji
+                    ? '十字星区间'
+                    : '常规实体'}
                 </div>
               </div>
               <div>
@@ -247,7 +278,8 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
               <div>
                 <div className="text-[#7E8896]">上 / 下影线比</div>
                 <div className="font-mono-num text-base font-semibold text-[#E6EDF3] mt-1">
-                  {(activeAnatomy.upperTailRatio * 100).toFixed(0)}% / {(activeAnatomy.lowerTailRatio * 100).toFixed(0)}%
+                  {(activeAnatomy.upperTailRatio * 100).toFixed(0)}% /{' '}
+                  {(activeAnatomy.lowerTailRatio * 100).toFixed(0)}%
                 </div>
                 <div className="text-[11px] text-[#6E7887] mt-0.5">
                   {activeAnatomy.isReversalBar ? '具备显著影线拒绝' : '正常影线结构'}
@@ -289,7 +321,7 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
                   </div>
                   <div
                     className={`font-mono-num text-[11px] ${
-                      diff >= 0 ? 'text-[#32B89A]' : 'text-[#E85656]'
+                      diff >= 0 ? palette.bullTextClass : palette.bearTextClass
                     }`}
                   >
                     距现价 {diff >= 0 ? '+' : ''}
@@ -308,6 +340,8 @@ export const SignalAndAnatomyDock: React.FC<SignalAndAnatomyDockProps> = ({
             symbol={symbol}
             intervalLabel={intervalLabel}
             activeIndex={activeIndex}
+            cnColorScheme={cnColorScheme}
+            aiEnabled={aiEnabled}
             report={aiReport}
             reportMeta={aiReportMeta}
             loading={aiLoading}

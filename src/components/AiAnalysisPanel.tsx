@@ -1,12 +1,15 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw, Sparkles } from 'lucide-react';
 import { AiPriceActionReport } from '../utils/aiAnalysis';
+import { getMarketColors } from '../utils/colorScheme';
 
 interface AiAnalysisPanelProps {
   stockName: string;
   symbol: string;
   intervalLabel: string;
   activeIndex: number;
+  cnColorScheme: boolean;
+  aiEnabled: boolean;
   report: AiPriceActionReport | null;
   reportMeta: {
     symbol: string;
@@ -20,12 +23,16 @@ interface AiAnalysisPanelProps {
   onGenerate: () => void;
 }
 
-function getBiasTone(bias: AiPriceActionReport['tradePlan']['bias']): string {
+function getBiasTone(
+  bias: AiPriceActionReport['tradePlan']['bias'],
+  cnColorScheme: boolean
+): string {
+  const palette = getMarketColors(cnColorScheme);
   switch (bias) {
     case '做多':
-      return 'text-[#32B89A] border-[#26544A] bg-[#142622]';
+      return palette.bullBadgeClass;
     case '做空':
-      return 'text-[#E85656] border-[#5E282D] bg-[#261619]';
+      return palette.bearBadgeClass;
     case '高抛低吸':
       return 'text-[#E0A43B] border-[#5B451F] bg-[#241E14]';
     default:
@@ -38,12 +45,15 @@ export const AiAnalysisPanel: React.FC<AiAnalysisPanelProps> = ({
   symbol,
   intervalLabel,
   activeIndex,
+  cnColorScheme,
+  aiEnabled,
   report,
   reportMeta,
   loading,
   error,
   onGenerate,
 }) => {
+  const palette = getMarketColors(cnColorScheme);
   const isStale =
     reportMeta !== null &&
     (reportMeta.symbol !== symbol ||
@@ -58,12 +68,38 @@ export const AiAnalysisPanel: React.FC<AiAnalysisPanelProps> = ({
       })
     : '';
 
+  if (!aiEnabled) {
+    return (
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-4 px-4 bg-[#181D26] border border-[#262E3A] rounded text-xs"
+        data-testid="ai-analysis-panel"
+      >
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="flex items-center gap-1.5 text-[#CBD5E1] font-semibold">
+            <Sparkles className="w-3.5 h-3.5 text-[#7E8896] shrink-0" />
+            <span>AI 深度盘面解读（开发中 · 暂未开放）</span>
+          </div>
+          <p className="text-[#8B95A5] leading-relaxed">
+            当前公开发布版本暂未启用云端 AI 文本解读服务。全部核心功能——包括实时行情检索、Al Brooks 形态自动标注、16 项量化趋势融合评分、逐根 K 线因果复盘与交易者等式推演——均可完整免费使用。
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled
+          className="px-3.5 py-2 bg-[#1D232E] border border-[#2E3645] text-[#6E7887] font-medium rounded whitespace-nowrap shrink-0 cursor-not-allowed"
+        >
+          功能开发中
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3 text-xs" data-testid="ai-analysis-panel">
       {/* Top Action Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#252B35]">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 text-[#E6EDF3] font-semibold text-xs">
+        <div className="space-y-0.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 text-[#E6EDF3] font-semibold text-xs">
             <Sparkles className="w-3.5 h-3.5 text-[#5DA3FA] shrink-0" />
             <span>AI 价格行为深度解读</span>
             <span className="text-[#7E8896] font-normal font-mono-num">
@@ -160,7 +196,8 @@ export const AiAnalysisPanel: React.FC<AiAnalysisPanelProps> = ({
               <span className="text-[11px] text-[#8B95A5]">{report.tradePlan.setupTypeZh}</span>
               <span
                 className={`px-2 py-0.5 text-[11px] font-semibold border rounded ${getBiasTone(
-                  report.tradePlan.bias
+                  report.tradePlan.bias,
+                  cnColorScheme
                 )}`}
               >
                 {report.tradePlan.bias}
@@ -204,13 +241,13 @@ export const AiAnalysisPanel: React.FC<AiAnalysisPanelProps> = ({
                   </div>
                   <div className="p-2 bg-[#13171F] border border-[#242B36] rounded">
                     <div className="text-[11px] text-[#7E8896]">保护止损位</div>
-                    <div className="font-mono-num text-[#E85656] font-medium mt-0.5 break-words">
+                    <div className={`font-mono-num font-medium mt-0.5 break-words ${palette.bearTextClass}`}>
                       {report.tradePlan.stopLossZh}
                     </div>
                   </div>
                   <div className="p-2 bg-[#13171F] border border-[#242B36] rounded">
                     <div className="text-[11px] text-[#7E8896]">测量目标区</div>
-                    <div className="font-mono-num text-[#32B89A] font-medium mt-0.5 break-words">
+                    <div className={`font-mono-num font-medium mt-0.5 break-words ${palette.bullTextClass}`}>
                       {report.tradePlan.targetZoneZh}
                     </div>
                   </div>

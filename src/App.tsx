@@ -2,9 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
 import { analyzePriceAction } from './engine/priceActionEngine';
 import { Candle, ChartOverlays } from './types/priceAction';
-import { INTERVAL_LABELS, POPULAR_STOCKS, StockInterval } from './utils/stockSymbol';
+import {
+  formatIntervalLoadingLabel,
+  INTERVAL_LABELS,
+  POPULAR_STOCKS,
+  StockInterval,
+} from './utils/stockSymbol';
 import { AiPriceActionReport, buildAiAnalysisRequest } from './utils/aiAnalysis';
 import {
+  fetchAppCapabilities,
   fetchStockKline,
   requestAiPriceActionAnalysis,
   StockKlineResponse,
@@ -19,6 +25,12 @@ import { StockToolbar } from './components/StockToolbar';
 
 type AppView = 'chart' | 'equation' | 'handbook';
 
+interface PendingLoad {
+  symbol: string;
+  name?: string;
+  interval: StockInterval;
+}
+
 export default function App() {
   const [activeSymbol, setActiveSymbol] = useState<string>(POPULAR_STOCKS[0].symbol);
   const [preferredName, setPreferredName] = useState<string>(POPULAR_STOCKS[0].name);
@@ -27,13 +39,19 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false);
 
   const [stockData, setStockData] = useState<StockKlineResponse | null>(null);
+  const [pendingLoad, setPendingLoad] = useState<PendingLoad | null>({
+    symbol: POPULAR_STOCKS[0].symbol,
+    name: POPULAR_STOCKS[0].name,
+    interval: '1d',
+  });
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [maskFutureBars, setMaskFutureBars] = useState<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [cnColorScheme, setCnColorScheme] = useState<boolean>(false);
+  // Default to A-share Red Up / Green Down convention
+  const [cnColorScheme, setCnColorScheme] = useState<boolean>(true);
   const [overlays, setOverlays] = useState<ChartOverlays>({
     ema20: true,
     patterns: true,
@@ -43,6 +61,7 @@ export default function App() {
     barNumbers: false,
   });
 
+  const [aiEnabled, setAiEnabled] = useState<boolean>(false);
   const [dockTab, setDockTab] = useState<DockTab>('signals');
   const [aiReport, setAiReport] = useState<AiPriceActionReport | null>(null);
   const [aiReportMeta, setAiReportMeta] = useState<{
@@ -56,9 +75,23 @@ export default function App() {
   const [aiError, setAiError] = useState<string | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const aiReqIdRef = useRef<number>(0);
+  const klineReqIdRef = useRef<number>(0);
+
+  // Detect server capabilities (whether AI analysis is configured in this deployment)
+  useEffect(() => {
+    let active = true;
+    void fetchAppCapabilities().then((caps) => {
+      if (active) setAiEnabled(caps.aiEnabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadStock = useCallback(
     async (symbol: string, interval: StockInterval, nameHint?: string) => {
+      const reqId = ++klineReqIdRef.current;
+      setPendingLoad({ symbol, name: nameHint, interval });
       setLoading(true);
       setErrorMsg(null);
       setIsPlaying(false);
@@ -70,19 +103,24 @@ export default function App() {
       setAiReportMeta(null);
       try {
         const res = await fetchStockKline(symbol, interval, nameHint);
+        if (klineReqIdRef.current !== reqId) return;
         setStockData(res);
         setActiveSymbol(res.symbol);
         setPreferredName(res.name);
         setActiveInterval(res.interval);
         setActiveIndex(res.candles.length - 1);
       } catch (err) {
+        if (klineReqIdRef.current !== reqId) return;
         setErrorMsg(
           err instanceof Error
             ? err.message
             : '拉取股票行情失败，请稍后重试或切换为日K周期。'
         );
       } finally {
-        setLoading(false);
+        if (klineReqIdRef.current === reqId) {
+          setLoading(false);
+          setPendingLoad(null);
+        }
       }
     },
     []
@@ -119,15 +157,15 @@ export default function App() {
   };
 
   const handleSelectStock = (symbol: string, name?: string) => {
-    setActiveSymbol(symbol);
-    if (name) setPreferredName(name);
     setActiveView('chart');
     void loadStock(symbol, activeInterval, name);
   };
 
   const handleSelectInterval = (interval: StockInterval) => {
+    const targetSymbol = pendingLoad?.symbol ?? stockData?.symbol ?? activeSymbol;
+    const targetName = pendingLoad?.name ?? stockData?.name ?? preferredName;
     setActiveInterval(interval);
-    void loadStock(activeSymbol, interval, preferredName);
+    void loadStock(targetSymbol, interval, targetName);
   };
 
   const handleImportCsvStock = (payload: {
@@ -136,6 +174,7 @@ export default function App() {
     candles: Candle[];
     precision: number;
   }) => {
+    klineReqIdRef.current += 1;
     const last = payload.candles[payload.candles.length - 1];
     const prev = payload.candles[payload.candles.length - 2] ?? last;
     const changePct = prev.close > 0 ? ((last.close - prev.close) / prev.close) * 100 : 0;
@@ -152,10 +191,13 @@ export default function App() {
       fetchedAt: new Date().toISOString(),
       candles: payload.candles,
     };
+    setLoading(false);
+    setPendingLoad(null);
     setErrorMsg(null);
     setStockData(imported);
     setActiveSymbol(imported.symbol);
     setPreferredName(imported.name);
+    setActiveInterval('1d');
     setActiveIndex(imported.candles.length - 1);
     setIsPlaying(false);
     setMaskFutureBars(false);
@@ -168,7 +210,7 @@ export default function App() {
   };
 
   const handleRunAiAnalysis = useCallback(async () => {
-    if (!stockData || !analysis) return;
+    if (!stockData || !analysis || !aiEnabled) return;
     const reqId = ++aiReqIdRef.current;
     const intervalLabel = INTERVAL_LABELS[stockData.interval];
     setDockTab('ai');
@@ -204,15 +246,16 @@ export default function App() {
         setAiLoading(false);
       }
     }
-  }, [stockData, analysis]);
+  }, [stockData, analysis, aiEnabled]);
 
   const handleTriggerAiFromHud = useCallback(() => {
+    if (!aiEnabled) return;
     setDockTab('ai');
     window.setTimeout(() => {
       dockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, 60);
     void handleRunAiAnalysis();
-  }, [handleRunAiAnalysis]);
+  }, [handleRunAiAnalysis, aiEnabled]);
 
   const handleStartReplayFromMiddle = () => {
     if (!stockData) return;
@@ -227,6 +270,18 @@ export default function App() {
     setIsPlaying(true);
   };
 
+  // Always keep displayed name & symbol strictly paired (never mix old name with new ticker)
+  const displaySymbol = stockData?.symbol ?? pendingLoad?.symbol ?? activeSymbol;
+  const displayName = stockData?.name ?? pendingLoad?.name ?? preferredName;
+  const loadingTargetLabel = pendingLoad
+    ? pendingLoad.name && pendingLoad.name !== pendingLoad.symbol
+      ? `${pendingLoad.name}（${pendingLoad.symbol}）`
+      : pendingLoad.symbol
+    : displayName;
+  const loadingIntervalText = formatIntervalLoadingLabel(
+    pendingLoad?.interval ?? activeInterval
+  );
+
   const activeCandle = analysis ? analysis.candles[analysis.hud.barIndex] : null;
   const activeAnatomy = analysis ? analysis.anatomies[analysis.hud.barIndex] : null;
   const activeAtr = analysis ? analysis.structure.atr14[analysis.hud.barIndex] || 0.01 : 0.01;
@@ -234,16 +289,16 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#0E1116] text-[#E6EDF3]">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 h-14 px-3 sm:px-4 lg:px-6 bg-[#11151C]/95 backdrop-blur border-b border-[#242A34] flex items-center justify-between gap-2 sm:gap-8">
+      <header className="sticky top-0 z-30 h-12 sm:h-14 px-3 sm:px-4 lg:px-6 bg-[#11151C]/95 backdrop-blur border-b border-[#242A34] flex items-center justify-between gap-2 sm:gap-8">
         <a
           href="#top"
           onClick={(e) => {
             e.preventDefault();
             setActiveView('chart');
           }}
-          className="text-sm sm:text-[15px] font-bold tracking-tight text-[#E6EDF3] whitespace-nowrap shrink-0"
+          className="text-[13px] sm:text-[15px] font-bold tracking-tight text-[#E6EDF3] whitespace-nowrap shrink-0"
         >
-          <span className="sm:hidden">Al Brooks</span>
+          <span className="sm:hidden">裸K分析</span>
           <span className="hidden sm:inline">Al Brooks 个股价格行为分析</span>
         </a>
 
@@ -274,7 +329,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setImportOpen(true)}
-            className="px-2.5 sm:px-3.5 py-1.5 text-xs font-medium bg-[#1D2430] hover:bg-[#273142] border border-[#323C4D] text-[#E6EDF3] rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-medium bg-[#1D2430] hover:bg-[#273142] border border-[#323C4D] text-[#E6EDF3] rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             代码/CSV
           </button>
@@ -282,29 +337,29 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main id="top" className="flex-1 w-full max-w-[1520px] mx-auto px-3 sm:px-4 lg:px-6 py-4 overflow-x-hidden">
+      <main id="top" className="flex-1 w-full max-w-[1520px] mx-auto px-2.5 sm:px-4 lg:px-6 py-3 sm:py-4 overflow-x-hidden">
         {activeView === 'chart' && (
-          <div className="space-y-3.5">
+          <div className="space-y-3 sm:space-y-3.5">
             <StockToolbar
-              activeSymbol={activeSymbol}
-              activeName={stockData?.name ?? preferredName}
-              activeInterval={activeInterval}
+              activeSymbol={displaySymbol}
+              activeName={displayName}
+              activeInterval={pendingLoad?.interval ?? activeInterval}
               loading={loading}
               overlays={overlays}
               cnColorScheme={cnColorScheme}
               onSelectStock={handleSelectStock}
               onSelectInterval={handleSelectInterval}
-              onRefresh={() => void loadStock(activeSymbol, activeInterval, preferredName)}
+              onRefresh={() => void loadStock(displaySymbol, activeInterval, displayName)}
               onToggleOverlay={toggleOverlay}
-              onToggleColorScheme={() => setCnColorScheme((v) => !v)}
+              onSetColorScheme={setCnColorScheme}
             />
 
             {errorMsg && (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[#26161A] border border-[#6E2D35] rounded-md text-xs text-[#F4A0A0]"
+                className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3 bg-[#26161A] border border-[#6E2D35] rounded-md text-xs text-[#F4A0A0]"
               >
-                <span>{errorMsg}</span>
+                <span className="leading-relaxed">{errorMsg}</span>
                 <div className="flex items-center gap-2">
                   {activeInterval !== '1d' && (
                     <button
@@ -317,7 +372,7 @@ export default function App() {
                   )}
                   <button
                     type="button"
-                    onClick={() => void loadStock(activeSymbol, activeInterval, preferredName)}
+                    onClick={() => void loadStock(displaySymbol, activeInterval, displayName)}
                     className="px-3 py-1 bg-[#382127] hover:bg-[#4A2B33] text-[#FDE2E2] rounded cursor-pointer whitespace-nowrap"
                   >
                     重试拉取
@@ -329,22 +384,22 @@ export default function App() {
             {/* Loading Skeleton on initial load */}
             {loading && !analysis ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-9 bg-[#141820] border border-[#2B313B] rounded-md h-[540px] flex items-center justify-center text-xs text-[#8B95A5]">
-                  正在拉取 {preferredName}（{activeSymbol}）真实历史 K 线并计算 Al Brooks 价格行为结构...
+                <div className="lg:col-span-9 bg-[#141820] border border-[#2B313B] rounded-md h-[360px] sm:h-[540px] px-4 flex items-center justify-center text-center text-xs text-[#8B95A5]">
+                  正在拉取 {loadingTargetLabel} {loadingIntervalText}并计算 Al Brooks 价格行为结构...
                 </div>
-                <div className="lg:col-span-3 bg-[#181C22] border border-[#2E3540] rounded-md h-[540px] p-4 space-y-2.5">
+                <div className="lg:col-span-3 bg-[#181C22] border border-[#2E3540] rounded-md h-[420px] sm:h-[540px] p-4 space-y-2.5">
                   {Array.from({ length: 14 }).map((_, i) => (
                     <div key={i} className="h-6 bg-[#202630] rounded animate-pulse" />
                   ))}
                 </div>
               </div>
             ) : analysis && stockData && activeCandle && activeAnatomy ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-9 space-y-3.5 min-w-0">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 items-start">
+                <div className="lg:col-span-9 space-y-3 sm:space-y-3.5 min-w-0">
                   <div className="relative">
                     {loading && (
-                      <div className="absolute top-11 right-20 z-20 px-2.5 py-1 bg-[#161B23]/95 border border-[#323C4D] rounded text-[11px] text-[#9BA6B5]">
-                        正在更新 {preferredName} {INTERVAL_LABELS[activeInterval]} K线...
+                      <div className="absolute top-12 right-3 sm:right-20 z-20 px-2.5 py-1 bg-[#161B23]/95 border border-[#323C4D] rounded text-[11px] text-[#B2BCC8] shadow-lg max-w-[calc(100%-24px)] truncate">
+                        正在加载 {loadingTargetLabel} {loadingIntervalText}...
                       </div>
                     )}
                     <CandlestickChart
@@ -369,7 +424,7 @@ export default function App() {
                   </div>
 
                   {/* Bar-by-Bar Replay Controls */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141820] border border-[#2B313B] rounded-md px-3.5 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 bg-[#141820] border border-[#2B313B] rounded-md px-3 sm:px-3.5 py-2 text-xs">
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -386,7 +441,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartReplayFromMiddle}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1B212C] hover:bg-[#252D3B] border border-[#2D3542] rounded text-[#E6EDF3] font-medium cursor-pointer whitespace-nowrap shrink-0"
+                        className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#1B212C] hover:bg-[#252D3B] border border-[#2D3542] rounded text-[#E6EDF3] font-medium cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {isPlaying ? (
                           <>
@@ -429,7 +484,7 @@ export default function App() {
                       </button>
                     </div>
 
-                    <div className="flex-1 min-w-[180px] flex items-center gap-3">
+                    <div className="flex-1 min-w-[140px] flex items-center gap-2.5">
                       <label htmlFor="replay-scrubber" className="sr-only">
                         逐根K线时间轴滑块
                       </label>
@@ -450,7 +505,7 @@ export default function App() {
                       </span>
                     </div>
 
-                    <label className="flex items-center gap-2 text-[#9BA6B5] cursor-pointer select-none whitespace-nowrap">
+                    <label className="flex items-center gap-1.5 text-[#9BA6B5] cursor-pointer select-none whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={maskFutureBars}
@@ -474,6 +529,8 @@ export default function App() {
                       stockName={stockData.name}
                       symbol={stockData.symbol}
                       intervalLabel={INTERVAL_LABELS[stockData.interval]}
+                      cnColorScheme={cnColorScheme}
+                      aiEnabled={aiEnabled}
                       activeTab={dockTab}
                       onTabChange={setDockTab}
                       aiReport={aiReport}
@@ -499,6 +556,8 @@ export default function App() {
                     pricePrecision={stockData.pricePrecision}
                     barTime={activeCandle.time}
                     totalBars={stockData.candles.length}
+                    cnColorScheme={cnColorScheme}
+                    aiEnabled={aiEnabled}
                     aiLoading={aiLoading}
                     onOpenEquationTab={() => setActiveView('equation')}
                     onRequestAiAnalysis={handleTriggerAiFromHud}
@@ -516,18 +575,41 @@ export default function App() {
             symbol={stockData.symbol}
             currency={stockData.currency}
             pricePrecision={stockData.pricePrecision}
+            cnColorScheme={cnColorScheme}
             onBackToChart={() => setActiveView('chart')}
           />
         )}
 
         {activeView === 'handbook' && (
           <HandbookView
+            cnColorScheme={cnColorScheme}
             onLaunchStock={(symbol, name) => {
               handleSelectStock(symbol, name);
             }}
           />
         )}
       </main>
+
+      {/* Financial Compliance Disclaimer, Data Source & Theoretical Reference Footer */}
+      <footer
+        aria-label="合规免责声明与数据说明"
+        className="mt-6 border-t border-[#1F2530] bg-[#10141B] text-[11px] text-[#7E8896]"
+      >
+        <div className="max-w-[1520px] mx-auto px-3 sm:px-4 lg:px-6 py-4 space-y-1.5 leading-relaxed">
+          <p className="text-[#9BA6B5]">
+            <strong className="font-medium text-[#CBD5E1]">风险提示与免责声明：</strong>
+            本工具所有量化评分、形态标注、参考入场/止损/目标位及分析结论仅用于价格行为技术学习与历史复盘演练，不构成任何证券投资建议、交易指引或收益承诺。市场有风险，投资决策请独立判断并自担风险。
+          </p>
+          <p>
+            <strong className="font-medium text-[#9BA6B5]">行情数据源与延迟说明：</strong>
+            证券检索与历史 K 线数据来源于公开金融行情接口（东方财富证券检索 / Yahoo Finance 历史行情，含服务端短时缓存），A 股、港股与美股数据可能存在约 15 分钟延迟或盘后更新差异，请以券商实盘行情为准。
+          </p>
+          <p>
+            <strong className="font-medium text-[#9BA6B5]">理论教学参考声明：</strong>
+            价格行为结构分类与形态术语参考 Al Brooks 价格行为学（Price Action）公开教学框架整理，本工具为独立技术复盘工具，与 Al Brooks 本人及其官方机构无商业隶属关系。
+          </p>
+        </div>
+      </footer>
 
       <ImportDataModal
         isOpen={importOpen}

@@ -5,20 +5,20 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   getRangeForInterval,
+  inferCurrencyFromSymbol,
   inferPricePrecision,
   isValidInterval,
   mapEastMoneyToSymbol,
   normalizeStockSymbol,
   POPULAR_STOCKS,
-  StockInterval,
-  StockSearchResult,
-} from './src/utils/stockSymbol';
+} from './src/utils/stockSymbol.ts';
+import type { StockInterval, StockSearchResult } from './src/utils/stockSymbol.ts';
 import {
   buildBrooksAnalysisPrompt,
   parseAiAnalysisReport,
   validateAiAnalysisRequest,
-} from './src/utils/aiAnalysis';
-import { Candle } from './src/types/priceAction';
+} from './src/utils/aiAnalysis.ts';
+import type { Candle } from './src/types/priceAction.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -193,7 +193,7 @@ async function fetchYahooKline(
       return {
         symbol,
         name: preset?.name || meta.shortName || meta.longName || symbol,
-        currency: meta.currency || preset?.currency || 'USD',
+        currency: inferCurrencyFromSymbol(symbol, meta.currency || preset?.currency),
         exchange: preset?.market || meta.exchangeName || '',
         interval,
         regularMarketPrice: Number(lastBar.close.toFixed(precision)),
@@ -501,6 +501,12 @@ async function startServer() {
     return sharedGeminiClient;
   }
 
+  app.get('/api/stocks/capabilities', (_req, res) => {
+    res.json({
+      aiEnabled: Boolean(getGeminiClient()),
+    });
+  });
+
   app.post('/api/stocks/ai-analysis', async (req, res) => {
     const validated = validateAiAnalysisRequest(req.body);
     if (!validated.ok) {
@@ -511,8 +517,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error:
-          '未检测到有效的 Gemini API Key，请在右侧 Settings > Secrets 面板配置 GEMINI_API_KEY 后重试。',
+        error: '当前版本暂未开放 AI 深度解读服务，核心裸K形态识别、16项融合评分与交易者等式均可正常使用。',
       });
       return;
     }
@@ -567,13 +572,13 @@ async function startServer() {
     const upper = errMsg.toUpperCase();
     if (upper.includes('API_KEY_INVALID') || upper.includes('PERMISSION_DENIED') || upper.includes('403')) {
       res.status(403).json({
-        error: 'Gemini API Key 无效或权限不足，请在 Settings > Secrets 面板检查您的 API Key 设置。',
+        error: 'AI 盘面解读服务鉴权失败，请稍后再试。',
       });
       return;
     }
     if (upper.includes('RESOURCE_EXHAUSTED') || upper.includes('429')) {
       res.status(429).json({
-        error: '当前 Gemini API 请求配额已达上限，请稍后再试或在 Settings > Secrets 中切换配额更高的 API Key。',
+        error: '当前 AI 解读请求较频繁，请稍后再试。',
       });
       return;
     }

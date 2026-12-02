@@ -22,7 +22,7 @@ interface StockToolbarProps {
   onSelectInterval: (interval: StockInterval) => void;
   onRefresh: () => void;
   onToggleOverlay: (key: keyof ChartOverlays) => void;
-  onToggleColorScheme: () => void;
+  onSetColorScheme: (cnMode: boolean) => void;
 }
 
 export const StockToolbar: React.FC<StockToolbarProps> = ({
@@ -36,7 +36,7 @@ export const StockToolbar: React.FC<StockToolbarProps> = ({
   onSelectInterval,
   onRefresh,
   onToggleOverlay,
-  onToggleColorScheme,
+  onSetColorScheme,
 }) => {
   const [query, setQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -147,10 +147,10 @@ export const StockToolbar: React.FC<StockToolbarProps> = ({
   };
 
   return (
-    <div className="space-y-2.5 bg-[#141820] border border-[#282F3A] rounded-md px-3.5 py-2.5">
+    <div className="space-y-2.5 bg-[#141820] border border-[#282F3A] rounded-md px-3 sm:px-3.5 py-2.5">
       {/* Row 1: Live Stock Search + Timeframe Selector + Refresh */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
           <div ref={searchBoxRef} className="relative w-full sm:w-[320px]">
             <form onSubmit={handleSubmitSearch} className="relative flex items-center">
               <Search className="w-3.5 h-3.5 text-[#7E8896] absolute left-2.5 pointer-events-none" />
@@ -227,7 +227,7 @@ export const StockToolbar: React.FC<StockToolbarProps> = ({
         </div>
 
         {/* Period Switcher + Refresh */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
           <div
             role="group"
             aria-label="K线周期选择"
@@ -239,7 +239,7 @@ export const StockToolbar: React.FC<StockToolbarProps> = ({
                 type="button"
                 aria-pressed={activeInterval === iv}
                 onClick={() => onSelectInterval(iv)}
-                className={`px-2.5 py-1 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-2 sm:px-2.5 py-1 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   activeInterval === iv
                     ? 'bg-[#252E3D] text-[#E6EDF3] font-medium'
                     : 'text-[#8B95A5] hover:text-[#D6DCE5]'
@@ -258,7 +258,7 @@ export const StockToolbar: React.FC<StockToolbarProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-[#1B222D] hover:bg-[#242D3C] border border-[#2E3643] rounded text-[#D6DCE5] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>刷新行情</span>
+            <span>刷新</span>
           </button>
         </div>
       </div>
@@ -311,15 +311,36 @@ export const StockToolbar: React.FC<StockToolbarProps> = ({
               {ov.label}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={onToggleColorScheme}
-            aria-pressed={cnColorScheme}
-            title="切换 A 股红涨绿跌与国际绿涨红跌配色"
-            className="px-2 py-1 rounded border border-[#2C3442] text-[#9BA6B5] hover:text-[#E6EDF3] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          <div
+            role="group"
+            aria-label="涨跌配色切换"
+            className="inline-flex items-center bg-[#0E1218] border border-[#2C3442] rounded p-0.5 text-xs shrink-0"
           >
-            {cnColorScheme ? '红涨绿跌' : '绿涨红跌'}
-          </button>
+            <button
+              type="button"
+              aria-pressed={cnColorScheme}
+              onClick={() => onSetColorScheme(true)}
+              className={`px-2 py-0.5 rounded transition-colors whitespace-nowrap cursor-pointer ${
+                cnColorScheme
+                  ? 'bg-[#281E22] text-[#F06262] font-medium'
+                  : 'text-[#7E8896] hover:text-[#C4CBD4]'
+              }`}
+            >
+              红涨绿跌
+            </button>
+            <button
+              type="button"
+              aria-pressed={!cnColorScheme}
+              onClick={() => onSetColorScheme(false)}
+              className={`px-2 py-0.5 rounded transition-colors whitespace-nowrap cursor-pointer ${
+                !cnColorScheme
+                  ? 'bg-[#162724] text-[#32B89A] font-medium'
+                  : 'text-[#7E8896] hover:text-[#C4CBD4]'
+              }`}
+            >
+              绿涨红跌
+            </button>
+          </div>
         </div>
       </div>
     </div>

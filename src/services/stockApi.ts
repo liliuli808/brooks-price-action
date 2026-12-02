@@ -40,6 +40,21 @@ export async function fetchStockKline(
   return json;
 }
 
+export interface AppCapabilities {
+  aiEnabled: boolean;
+}
+
+export async function fetchAppCapabilities(): Promise<AppCapabilities> {
+  try {
+    const resp = await fetch('/api/stocks/capabilities');
+    if (!resp.ok) return { aiEnabled: false };
+    const json = (await resp.json()) as Partial<AppCapabilities>;
+    return { aiEnabled: Boolean(json.aiEnabled) };
+  } catch {
+    return { aiEnabled: false };
+  }
+}
+
 export async function requestAiPriceActionAnalysis(
   payload: AiPriceActionRequest
 ): Promise<AiPriceActionResponse> {

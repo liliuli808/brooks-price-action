@@ -1,11 +1,11 @@
-import {
+import type {
   BarAnatomy,
   Candle,
   FusionHudMetrics,
   MagnetLevel,
   PatternSignal,
   PriceActionAnalysis,
-} from '../types/priceAction';
+} from '../types/priceAction.ts';
 
 export interface AiAnalysisCandleSummary {
   barNumber: number;

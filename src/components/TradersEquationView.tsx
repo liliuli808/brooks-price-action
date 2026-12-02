@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FusionHudMetrics } from '../types/priceAction';
+import { getMarketColors } from '../utils/colorScheme';
+import { inferCurrencyFromSymbol, isAShareSymbol } from '../utils/stockSymbol';
 
 interface TradersEquationViewProps {
   hud: FusionHudMetrics;
@@ -7,6 +9,7 @@ interface TradersEquationViewProps {
   symbol: string;
   currency: string;
   pricePrecision: number;
+  cnColorScheme: boolean;
   onBackToChart: () => void;
 }
 
@@ -16,18 +19,46 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
   symbol,
   currency,
   pricePrecision,
+  cnColorScheme,
   onBackToChart,
 }) => {
   const te = hud.tradersEquation;
-  const currencyPrefix = currency === 'CNY' ? '¥' : currency === 'HKD' ? 'HK$' : '$';
-  const [equity, setEquity] = useState(currency === 'CNY' ? 200000 : 50000);
+  const palette = getMarketColors(cnColorScheme);
+  const effectiveCurrency = inferCurrencyFromSymbol(symbol, currency);
+  const isAShare = isAShareSymbol(symbol);
+  const isHK = symbol.trim().toUpperCase().endsWith('.HK');
+
+  const currencyPrefix =
+    effectiveCurrency === 'CNY' ? '¥' : effectiveCurrency === 'HKD' ? 'HK$' : '$';
+  const currencyLabel =
+    effectiveCurrency === 'CNY'
+      ? '人民币 CNY'
+      : effectiveCurrency === 'HKD'
+      ? '港币 HKD'
+      : effectiveCurrency === 'USD'
+      ? '美元 USD'
+      : effectiveCurrency;
+
+  const defaultEquityForCurrency = (cur: string) =>
+    cur === 'CNY' || cur === 'HKD' ? 200000 : 50000;
+
+  const [equity, setEquity] = useState(() => defaultEquityForCurrency(effectiveCurrency));
+  const lastCurrencyRef = useRef<string>(effectiveCurrency);
   const [riskPct, setRiskPct] = useState(1.0);
   const [winRate, setWinRate] = useState(te.winProb);
   const [entry, setEntry] = useState(te.entryPrice);
   const [stop, setStop] = useState(te.stopPrice);
   const [target, setTarget] = useState(te.targetPrice);
 
-  // Sync whenever active bar changes significantly
+  // Sync equity default when switching between A-share/HK/US currency regimes
+  useEffect(() => {
+    if (lastCurrencyRef.current !== effectiveCurrency) {
+      lastCurrencyRef.current = effectiveCurrency;
+      setEquity(defaultEquityForCurrency(effectiveCurrency));
+    }
+  }, [effectiveCurrency]);
+
+  // Sync whenever active bar or stock changes
   useEffect(() => {
     setWinRate(te.winProb);
     setEntry(Number(te.entryPrice.toFixed(pricePrecision)));
@@ -42,21 +73,27 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
   const evR = p * rr - (1 - p);
   const minWinRateNeeded = (1 / (1 + Math.max(rr, 0.01))) * 100;
   const maxRiskAmount = equity * (riskPct / 100);
-  const suggestedUnits = Math.floor(maxRiskAmount / riskPerUnit);
-  const expectedDollar = evR * maxRiskAmount;
-  const isPositive = evR > 0.05;
+  const rawUnits = Math.floor(maxRiskAmount / riskPerUnit);
 
+  // A-shares trade in 100-share lots (1手 = 100股)
+  const lots = isAShare ? Math.floor(rawUnits / 100) : 0;
+  const suggestedUnits = isAShare ? lots * 100 : rawUnits;
+  const actualRiskAmount = isAShare && suggestedUnits > 0 ? suggestedUnits * riskPerUnit : maxRiskAmount;
+  const oneLotRisk = isAShare ? 100 * riskPerUnit : 0;
+  const expectedAmount = evR * (isAShare && suggestedUnits > 0 ? actualRiskAmount : maxRiskAmount);
+  const isPositive = evR > 0.05;
   const isLong = target >= entry;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#252B35] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[#E6EDF3]">
+    <div className="max-w-5xl mx-auto space-y-5 sm:space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#252B35] pb-4">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-semibold text-[#E6EDF3]">
             {stockName}（{symbol}）交易者等式推演
           </h1>
-          <p className="text-xs text-[#8B95A5] mt-1">
-            源自第 08 章：胜率 × 盈利空间 必须显著大于 败率 × 风险空间。当前已同步 {stockName} Bar #{hud.barIndex + 1} 实盘参数。
+          <p className="text-xs text-[#8B95A5] mt-1 leading-relaxed">
+            源自第 08 章：胜率 × 盈利空间 必须显著大于 败率 × 风险空间。已同步 {stockName} Bar #{hud.barIndex + 1} 参数
+            {isAShare ? '（按 A 股 100 股/1 手取整）' : ''}。
           </p>
         </div>
         <button
@@ -68,32 +105,32 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Left: Interactive Inputs */}
-        <div className="lg:col-span-6 bg-[#141820] border border-[#2B313B] rounded-md p-5 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="lg:col-span-6 bg-[#141820] border border-[#2B313B] rounded-md p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#E6EDF3]">交易参数与止损设定</h2>
             <span
               className={`text-xs font-medium ${
-                isLong ? 'text-[#32B89A]' : 'text-[#E85656]'
+                isLong ? palette.bullTextClass : palette.bearTextClass
               }`}
             >
               {isLong ? '多头结构 (Long)' : '空头结构 (Short)'}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
             <div>
               <label htmlFor="te-equity" className="block text-xs text-[#9BA6B5] mb-1.5">
-                账户总资金 ({currency})
+                账户总资金 ({currencyLabel})
               </label>
               <input
                 id="te-equity"
                 type="number"
-                min={100}
-                step={1000}
+                min={1000}
+                step={effectiveCurrency === 'CNY' ? 10000 : 1000}
                 value={equity}
-                onChange={(e) => setEquity(Math.max(100, Number(e.target.value) || 0))}
+                onChange={(e) => setEquity(Math.max(1000, Number(e.target.value) || 0))}
                 className="w-full bg-[#10141A] border border-[#2C3440] rounded px-3 py-2 font-mono-num text-xs text-[#E6EDF3] focus:outline-none focus:border-[#4C9AFF]"
               />
             </div>
@@ -109,16 +146,18 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
                 max={10}
                 step={0.1}
                 value={riskPct}
-                onChange={(e) => setRiskPct(Math.max(0.1, Math.min(10, Number(e.target.value) || 0.5)))}
+                onChange={(e) =>
+                  setRiskPct(Math.max(0.1, Math.min(10, Number(e.target.value) || 0.5)))
+                }
                 className="w-full bg-[#10141A] border border-[#2C3440] rounded px-3 py-2 font-mono-num text-xs text-[#E6EDF3] focus:outline-none focus:border-[#4C9AFF]"
               />
             </div>
           </div>
 
           <div>
-            <div className="flex items-center justify-between text-xs mb-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
               <label htmlFor="te-winrate" className="text-[#9BA6B5]">
-                预估胜率 P (Al Brooks 常见区间 40% – 65%)
+                预估胜率 P（常见区间 40% – 65%）
               </label>
               <span className="font-mono-num font-semibold text-[#E6EDF3]">
                 {winRate.toFixed(1)}%
@@ -136,10 +175,10 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3 pt-1">
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-1">
             <div>
               <label htmlFor="te-entry" className="block text-xs text-[#9BA6B5] mb-1.5">
-                入场价
+                入场价 ({currencyPrefix})
               </label>
               <input
                 id="te-entry"
@@ -160,7 +199,9 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
                 step={pricePrecision >= 4 ? 0.001 : 0.1}
                 value={stop}
                 onChange={(e) => setStop(Number(e.target.value) || 0)}
-                className="w-full bg-[#10141A] border border-[#2C3440] rounded px-2.5 py-2 font-mono-num text-xs text-[#E85656] focus:outline-none focus:border-[#4C9AFF]"
+                className={`w-full bg-[#10141A] border border-[#2C3440] rounded px-2.5 py-2 font-mono-num text-xs focus:outline-none focus:border-[#4C9AFF] ${
+                  isLong ? palette.bearTextClass : palette.bullTextClass
+                }`}
               />
             </div>
             <div>
@@ -173,7 +214,9 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
                 step={pricePrecision >= 4 ? 0.001 : 0.1}
                 value={target}
                 onChange={(e) => setTarget(Number(e.target.value) || 0)}
-                className="w-full bg-[#10141A] border border-[#2C3440] rounded px-2.5 py-2 font-mono-num text-xs text-[#32B89A] focus:outline-none focus:border-[#4C9AFF]"
+                className={`w-full bg-[#10141A] border border-[#2C3440] rounded px-2.5 py-2 font-mono-num text-xs focus:outline-none focus:border-[#4C9AFF] ${
+                  isLong ? palette.bullTextClass : palette.bearTextClass
+                }`}
               />
             </div>
           </div>
@@ -206,23 +249,23 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
         </div>
 
         {/* Right: Evaluation Readout */}
-        <div className="lg:col-span-6 bg-[#141820] border border-[#2B313B] rounded-md p-5 space-y-5">
-          <div className="flex items-center justify-between border-b border-[#252B35] pb-3.5">
+        <div className="lg:col-span-6 bg-[#141820] border border-[#2B313B] rounded-md p-4 sm:p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252B35] pb-3.5">
             <div>
               <div className="text-xs text-[#8B95A5]">单笔数学期望值 (Expected Value)</div>
               <div
-                className={`font-mono-num text-3xl font-semibold mt-1 ${
-                  isPositive ? 'text-[#32B89A]' : 'text-[#E85656]'
+                className={`font-mono-num text-2xl sm:text-3xl font-semibold mt-1 ${
+                  isPositive ? palette.bullTextClass : palette.bearTextClass
                 }`}
               >
                 {evR >= 0 ? `+${evR.toFixed(2)} R` : `${evR.toFixed(2)} R`}
               </div>
             </div>
-            <div className="text-right">
+            <div className="text-left sm:text-right">
               <div className="text-xs text-[#8B95A5]">等式准入判定</div>
               <div
                 className={`text-sm font-semibold mt-1 ${
-                  isPositive ? 'text-[#32B89A]' : 'text-[#E85656]'
+                  isPositive ? palette.bullTextClass : palette.bearTextClass
                 }`}
               >
                 {isPositive ? '通过 · 正期望可执行' : '未通过 · 建议放弃或优化止损'}
@@ -245,31 +288,57 @@ export const TradersEquationView: React.FC<TradersEquationViewProps> = ({
             </div>
             <div>
               <div className="text-[#7E8896]">单笔最大风险额</div>
-              <div className="font-mono-num text-base font-semibold text-[#E85656] mt-1">
-                {currencyPrefix}{maxRiskAmount.toFixed(0)}
+              <div className={`font-mono-num text-base font-semibold mt-1 ${palette.bearTextClass}`}>
+                {currencyPrefix}
+                {maxRiskAmount.toFixed(0)}
               </div>
+              {isAShare && suggestedUnits > 0 && (
+                <div className="text-[11px] text-[#7E8896] mt-0.5 font-mono-num">
+                  取整后实配 {currencyPrefix}
+                  {actualRiskAmount.toFixed(0)}
+                </div>
+              )}
             </div>
             <div>
-              <div className="text-[#7E8896]">建议开仓股数</div>
-              <div className="font-mono-num text-base font-semibold text-[#E6EDF3] mt-1">
-                {suggestedUnits.toLocaleString()} 股
+              <div className="text-[#7E8896]">
+                {isAShare ? '建议开仓（100股/手）' : '建议开仓股数'}
               </div>
+              <div className="font-mono-num text-base font-semibold text-[#E6EDF3] mt-1">
+                {isAShare
+                  ? lots > 0
+                    ? `${suggestedUnits.toLocaleString()} 股`
+                    : '不足 1 手'
+                  : `${suggestedUnits.toLocaleString()} 股`}
+              </div>
+              {isAShare && (
+                <div className="text-[11px] text-[#7E8896] mt-0.5 font-mono-num">
+                  {lots > 0
+                    ? `共 ${lots.toLocaleString()} 手（100股/手）`
+                    : `1手风险约 ${currencyPrefix}${oneLotRisk.toFixed(0)}`}
+                </div>
+              )}
+              {isHK && (
+                <div className="text-[11px] text-[#7E8896] mt-0.5">
+                  港股请按个股实际每手股数取整
+                </div>
+              )}
             </div>
             <div>
               <div className="text-[#7E8896]">单笔期望收益额</div>
               <div
                 className={`font-mono-num text-base font-semibold mt-1 ${
-                  expectedDollar >= 0 ? 'text-[#32B89A]' : 'text-[#E85656]'
+                  expectedAmount >= 0 ? palette.bullTextClass : palette.bearTextClass
                 }`}
               >
-                {expectedDollar >= 0
-                  ? `+${currencyPrefix}${expectedDollar.toFixed(0)}`
-                  : `-${currencyPrefix}${Math.abs(expectedDollar).toFixed(0)}`}
+                {expectedAmount >= 0
+                  ? `+${currencyPrefix}${expectedAmount.toFixed(0)}`
+                  : `-${currencyPrefix}${Math.abs(expectedAmount).toFixed(0)}`}
               </div>
             </div>
             <div>
-              <div className="text-[#7E8896]">止损距离</div>
+              <div className="text-[#7E8896]">每股止损距离</div>
               <div className="font-mono-num text-base font-semibold text-[#D6DCE5] mt-1">
+                {currencyPrefix}
                 {riskPerUnit.toFixed(pricePrecision)}
               </div>
             </div>

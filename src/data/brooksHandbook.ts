@@ -36,6 +36,19 @@ export const BROOKS_HANDBOOK: HandbookChapter[] = [
     ],
   },
   {
+    chapter: '03',
+    titleZh: '趋势线、通道与过冲回归',
+    titleEn: 'Trendlines, Channels & Overshoots',
+    category: 'trend',
+    coreRuleZh: '强突破后行情多转入通道运行。用趋势线界定顺势支撑/阻力，用平行通道线识别超买超卖过冲（Overshoot），警惕过冲后的反向回归。',
+    signalsCovered: ['趋势线 Trendline', '平行通道 Channel', '过冲 Overshoot', '微通道 Micro Channel'],
+    checklistZh: [
+      '微通道（Micro Channel）：连续多根K线未触及前一根反向极值，代表极强控盘，首次回调大概率是顺势入场点。',
+      '趋势线有效突破：须伴随饱满趋势棒收盘穿透并触及 20EMA，单根长影线刺破往往只是假动作。',
+      '通道线过冲（Overshoot）：价格加速冲出平行通道外沿易触发短期情绪高潮，不宜在极值追单，等待反向信号棒。',
+    ],
+  },
+  {
     chapter: '04',
     titleZh: '顺势交易：突破与 H1/H2 · L1/L2 回调',
     titleEn: 'Trend Following: Breakouts & Second Entries',

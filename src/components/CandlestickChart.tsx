@@ -6,6 +6,7 @@ import {
   MarketStructure,
   PatternSignal,
 } from '../types/priceAction';
+import { getMarketColors } from '../utils/colorScheme';
 
 interface CandlestickChartProps {
   candles: Candle[];
@@ -44,8 +45,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   cnColorScheme,
   onSelectBar,
 }) => {
-  const BULL_COLOR = cnColorScheme ? '#EF5350' : '#26A69A';
-  const BEAR_COLOR = cnColorScheme ? '#26A69A' : '#EF5350';
+  const palette = getMarketColors(cnColorScheme);
+  const BULL_COLOR = palette.bullHex;
+  const BEAR_COLOR = palette.bearHex;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ width: 920, height: 470 });
@@ -85,8 +87,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     if (!el) return;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        const w = Math.max(320, Math.floor(entry.contentRect.width));
-        const h = Math.max(340, Math.floor(entry.contentRect.height));
+        const w = Math.max(260, Math.floor(entry.contentRect.width));
+        const h = Math.max(280, Math.floor(entry.contentRect.height));
         setSize({ width: w, height: h });
       }
     });
@@ -111,10 +113,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   const inspectedEma = structure.ema20[Math.min(inspectedIndex, structure.ema20.length - 1)];
 
   // Chart layout metrics
-  const padLeft = 14;
-  const padRight = 68;
-  const padTop = 30;
-  const padBottom = 28;
+  const isNarrow = size.width < 480;
+  const padLeft = isNarrow ? 8 : 14;
+  const padRight = isNarrow ? 60 : 68;
+  const padTop = 26;
+  const padBottom = 26;
   const plotWidth = Math.max(100, size.width - padLeft - padRight);
   const plotHeight = Math.max(140, size.height - padTop - padBottom);
   const pricePlotHeight = plotHeight * 0.84;
@@ -168,7 +171,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
     // 1. Subtle horizontal grid + right price scale labels
     const gridLevels = 6;
-    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.font = isNarrow
+      ? '10px "JetBrains Mono", monospace'
+      : '11px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     for (let g = 0; g <= gridLevels; g++) {
@@ -183,7 +188,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.stroke();
 
       ctx.fillStyle = AXIS_TEXT_COLOR;
-      ctx.fillText(pVal.toFixed(pricePrecision), size.width - padRight + 7, y);
+      ctx.fillText(pVal.toFixed(pricePrecision), size.width - padRight + (isNarrow ? 5 : 7), y);
     }
 
     // Vertical time axis ticks (adapts cleanly to narrow mobile width)
@@ -256,9 +261,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.clip();
 
         ctx.strokeStyle =
-          line.direction === 'bull'
-            ? 'rgba(50, 184, 154, 0.52)'
-            : 'rgba(232, 86, 86, 0.52)';
+          line.direction === 'bull' ? palette.bullLineRgba : palette.bearLineRgba;
         ctx.lineWidth = line.kind === 'trendline' ? 1.4 : 1.1;
         ctx.setLineDash(line.kind === 'channel' ? [5, 4] : []);
         ctx.beginPath();
@@ -315,13 +318,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       const x = xOf(i);
       const vh = (c.volume / maxVol) * volMaxHeight;
       const isBull = c.close >= c.open;
-      ctx.fillStyle = isBull
-        ? cnColorScheme
-          ? 'rgba(239, 83, 80, 0.18)'
-          : 'rgba(38, 166, 154, 0.18)'
-        : cnColorScheme
-        ? 'rgba(38, 166, 154, 0.18)'
-        : 'rgba(239, 83, 80, 0.18)';
+      ctx.fillStyle = isBull ? palette.bullVolRgba : palette.bearVolRgba;
       ctx.fillRect(x - bodyWidth / 2, volBaseY - vh, bodyWidth, vh);
     }
 
@@ -487,10 +484,12 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.fillStyle = curColor;
       ctx.fillRect(size.width - padRight + 1, yCur - 9, padRight - 2, 18);
       ctx.fillStyle = '#0E1116';
-      ctx.font = '600 11px "JetBrains Mono", monospace';
+      ctx.font = isNarrow
+        ? '600 10px "JetBrains Mono", monospace'
+        : '600 11px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(activeBar.close.toFixed(pricePrecision), size.width - padRight + 6, yCur);
+      ctx.fillText(activeBar.close.toFixed(pricePrecision), size.width - padRight + (isNarrow ? 4 : 6), yCur);
     }
 
     // 10. Interactive Hover Crosshair
@@ -580,6 +579,37 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     }
   };
 
+  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length !== 1) return;
+    dragStateRef.current = {
+      dragging: true,
+      startX: e.touches[0].clientX,
+      startRight: clampedRight,
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (!dragStateRef.current.dragging || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - dragStateRef.current.startX;
+    if (Math.abs(dx) < 6) return;
+    const barStep = plotWidth / Math.max(visibleSlice.length, 1);
+    const shiftBars = Math.round(dx / Math.max(barStep, 4));
+    const nextRight = Math.min(
+      displayedMaxIndex,
+      Math.max(Math.min(displayedMaxIndex, 18), dragStateRef.current.startRight - shiftBars)
+    );
+    setRightEdgeIndex(nextRight);
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const touch = e.changedTouches[0];
+    const moved = touch ? Math.abs(touch.clientX - dragStateRef.current.startX) : 99;
+    dragStateRef.current.dragging = false;
+    if (touch && moved < 8) {
+      onSelectBar(indexFromClientX(touch.clientX));
+    }
+  };
+
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const delta = e.deltaY > 0 ? 8 : -8;
@@ -641,9 +671,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             <span
               className={
                 inspectedAnatomy.direction === 'bull'
-                  ? 'text-[#32B89A] font-medium'
+                  ? `${palette.bullTextClass} font-medium`
                   : inspectedAnatomy.direction === 'bear'
-                  ? 'text-[#E85656] font-medium'
+                  ? `${palette.bearTextClass} font-medium`
                   : 'text-[#D6DCE5] font-medium'
               }
             >
@@ -658,7 +688,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       </div>
 
       {/* Main High-DPI Candlestick Canvas */}
-      <div ref={containerRef} className="relative w-full h-[430px] sm:h-[465px] select-none">
+      <div ref={containerRef} className="relative w-full h-[330px] sm:h-[465px] select-none touch-pan-y">
         <canvas
           ref={canvasRef}
           data-testid="price-action-canvas"
@@ -671,6 +701,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             dragStateRef.current.dragging = false;
             setHoverIndex(null);
           }}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
           onWheel={handleWheel}
         />
 
